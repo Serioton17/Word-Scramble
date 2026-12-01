@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tangle — Complete Visual Flowchart</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .node-group { cursor: pointer; transition: opacity 0.15s ease; }
+    .node-group:hover .node-shape { stroke-width: 2.5; filter: brightness(1.06); }
+    .node-group.selected .node-shape { stroke-width: 3; stroke: var(--primary); }
+    .svg-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+    .svg-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 9999px; }
+    .pulse-ring { animation: pulseRing 1.8s infinite; }
+    @keyframes pulseRing {
+      0%, 100% { stroke-opacity: 0.95; }
+      50% { stroke-opacity: 0.35; }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-4 md:p-6">
+  <div class="max-w-7xl mx-auto space-y-4">
+    <!-- Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">
+            Architecture &amp; Flow
+          </span>
+          <h1 class="text-lg font-bold tracking-tight">Tangle — Complete Visual Concept Map</h1>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-1">
+          Click any box, decision, or thread step to inspect how it works. Switch tabs to zoom into each layer.
+        </p>
+      </div>
+
+      <!-- View Tabs -->
+      <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Flowchart views">
+        <button data-tab="overview" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors">
+          Whole Concept
+        </button>
+        <button data-tab="navigation" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors">
+          1. Screen Navigation
+        </button>
+        <button data-tab="roundloop" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors">
+          2. Round Loop &amp; Guards
+        </button>
+        <button data-tab="sequence" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors">
+          3. Thread Sequence
+        </button>
+      </div>
+    </header>
+
+    <!-- Toolbar + Legend -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div id="legend" class="flex flex-wrap items-center gap-4 text-xs text-[var(--muted-foreground)]">
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3 h-3 rounded-sm border border-[var(--primary)] bg-[var(--primary)]/20 inline-block"></span>
+          Controller / Core Logic
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3 h-3 rounded-sm border border-[var(--chart-2)] bg-[var(--chart-2)]/20 inline-block"></span>
+          UI Screen (Swing EDT)
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3 h-3 rounded-sm border border-[var(--warning)] bg-[var(--warning)]/20 inline-block"></span>
+          Decision / Atomic Guard
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3 h-3 rounded-sm border border-[var(--success)] bg-[var(--success)]/20 inline-block"></span>
+          Success / Persistence
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="w-3 h-3 rounded-sm border border-[var(--error)] bg-[var(--error)]/20 inline-block"></span>
+          Race Lost / Stale / Stop
+        </span>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div id="race-controls" class="hidden items-center gap-1.5 mr-2 pr-2 border-r border-[var(--border)]">
+          <span class="text-xs text-[var(--muted-foreground)]">Race walkthrough:</span>
+          <button id="race-prev" class="px-2 py-1 rounded border border-[var(--border)] text-xs hover:bg-[var(--secondary)]">Prev</button>
+          <span id="race-step-label" class="text-xs font-mono tabular-nums px-1.5">All</span>
+          <button id="race-next" class="px-2 py-1 rounded border border-[var(--border)] text-xs hover:bg-[var(--secondary)]">Next</button>
+          <button id="race-reset" class="px-2 py-1 rounded border border-[var(--border)] text-xs hover:bg-[var(--secondary)]">Reset</button>
+        </div>
+        <button id="zoom-out" class="px-2.5 py-1 rounded border border-[var(--border)] text-xs font-mono hover:bg-[var(--secondary)]" title="Zoom out">-</button>
+        <span id="zoom-label" class="text-xs font-mono tabular-nums w-12 text-center">100%</span>
+        <button id="zoom-in" class="px-2.5 py-1 rounded border border-[var(--border)] text-xs font-mono hover:bg-[var(--secondary)]" title="Zoom in">+</button>
+        <button id="zoom-reset" class="px-2.5 py-1 rounded border border-[var(--border)] text-xs hover:bg-[var(--secondary)]">Fit</button>
+      </div>
+    </div>
+
+    <!-- Main Flowchart Canvas -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+      <div id="canvas-viewport" class="svg-scroll overflow-auto p-3 md:p-4 bg-[var(--content)]">
+        <div id="svg-host" class="mx-auto transition-transform origin-top-left"></div>
+      </div>
+    </div>
+
+    <!-- Node Inspector Bar -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-col md:flex-row md:items-start justify-between gap-4">
+      <div class="space-y-1 flex-1">
+        <div class="flex items-center gap-2">
+          <span id="inspector-badge" class="px-2 py-0.5 rounded text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)]">
+            Concept Guide
+          </span>
+          <h2 id="inspector-title" class="text-sm font-bold">Select any node in the flowchart</h2>
+        </div>
+        <p id="inspector-desc" class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+          Tangle separates Swing UI rendering (EDT), guarded game rules (GameController), drift-free countdowns (TimerService on tangle-timer-thread), and delayed round advancement (transitionScheduler) so user actions and timer expiration can never double-score or corrupt game state.
+        </p>
+      </div>
+      <div id="inspector-action-wrap" class="hidden shrink-0">
+        <button id="inspector-jump" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">
+          Open Detailed View
+        </button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const state = {
+      tab: 'overview',
+      zoom: 1,
+      selectedId: null,
+      raceStep: 0 // 0 = show all, 1..5 = highlight sequence phases
+    };
+
+    const NODE_INFO = {
+      // Overview nodes
+      'ov-startup': {
+        badge: 'Startup & Persistence',
+        title: 'Main.main() -> EDT + FileManager',
+        desc: 'The JVM main thread hands initialization to SwingUtilities.invokeLater so all Swing components are created on the Event Dispatch Thread (EDT). FileManager loads saved preferences (settings.properties) and Top-10 scores (scores.csv) before showing Home.',
+        jump: 'navigation'
+      },
+      'ov-ui': {
+        badge: 'Swing EDT Layer',
+        title: '7 Neo-Brutalist Screens (MainFrame)',
+        desc: 'MainFrame swaps between Home, How to Play, High Scores, Settings, Game, Pause, and Results. The EDT owns all keyboard/button events and receives controller updates strictly via SwingUtilities.invokeLater.',
+        jump: 'navigation'
+      },
+      'ov-controller': {
+        badge: 'Synchronized State Machine',
+        title: 'GameController (Race-Condition Guard)',
+        desc: 'Coordinates rounds, hints, scoring, and state transitions (PLAYING, PAUSED, ROUND_COMPLETED, GAME_OVER). Uses synchronized methods, roundSequence generation tokens, and AtomicBoolean roundFinished so only one outcome (Submit, Skip, or Timeout) can win each round.',
+        jump: 'roundloop'
+      },
+      'ov-services': {
+        badge: 'Pure Domain Services',
+        title: 'Word, Scramble, Validation & Score Services',
+        desc: 'WordService picks non-repeating words from the 108-word bank; ScrambleService runs unbiased Fisher-Yates shuffling; AnswerValidationService checks guesses; ScoreService applies speed bonuses, difficulty multipliers, hint penalties, and combo streaks.',
+        jump: 'roundloop'
+      },
+      'ov-timer': {
+        badge: 'Background Thread 1',
+        title: 'TimerService (tangle-timer-thread)',
+        desc: 'A daemon ScheduledExecutorService ticks every 50ms and computes remaining time via deadlineNanos - System.nanoTime() to avoid drift. Pause snapshots remaining nanoseconds; Resume sets a fresh deadline. Stale ticks are rejected using taskGeneration.',
+        jump: 'sequence'
+      },
+      'ov-trans': {
+        badge: 'Background Thread 2',
+        title: 'transitionScheduler (tangle-transition-thread)',
+        desc: 'Waits 1.4 seconds after a round finishes (displaying the revealed word and feedback) before calling advanceAfterRound(roundSequence). If the player restarted or returned to the menu during that 1.4s window, the mismatched roundSequence safely cancels the advance.',
+        jump: 'sequence'
+      },
+      'ov-persist': {
+        badge: 'Offline Storage',
+        title: 'FileManager (CSV & Properties)',
+        desc: 'Persists Top-10 leaderboard entries to data/scores.csv and user rules to data/settings.properties, recovering gracefully if files are missing or corrupted.',
+        jump: 'navigation'
+      },
+
+      // Navigation nodes
+      'nav-start': { badge: 'Entry', title: 'Launch Main.main()', desc: 'JVM entry point schedules UI startup on the Swing EDT via SwingUtilities.invokeLater().' },
+      'nav-load': { badge: 'Persistence', title: 'FileManager Loads Settings & Scores', desc: 'Loads settings.properties and scores.csv from disk before constructing GameController and MainFrame.' },
+      'nav-home': { badge: 'Screen: HOME', title: 'Home Screen', desc: 'Main hub with routes to Play Game, How to Play, High Scores, Settings, or Exit.' },
+      'nav-howto': { badge: 'Screen: HOW_TO_PLAY', title: 'How to Play Screen', desc: 'Explains rules, hints, and scoring; lets the player jump straight into Play Game or return to Home.' },
+      'nav-scores': { badge: 'Screen: HIGH_SCORES', title: 'High Scores Table', desc: 'Displays Top-10 persisted scores from scores.csv and supports clearing saved high scores.' },
+      'nav-settings': { badge: 'Screen: SETTINGS', title: 'Settings Screen', desc: 'Configures player name, category filter, difficulty (Easy/Medium/Hard), rounds, combos, and auto-save via FileManager.saveConfig().' },
+      'nav-game': { badge: 'Screen: GAME / PLAYING', title: 'Active Gameplay Screen', desc: 'Displays the scrambled word, live countdown bar, hint button, answer input, and feedback banners.' },
+      'nav-pause': { badge: 'Screen: PAUSE / PAUSED', title: 'Pause Overlay / Screen', desc: 'Triggered via Pause button or Esc. Freezes remaining timer nanoseconds and allows Resume, Restart, or Main Menu.' },
+      'nav-result': { badge: 'Screen: RESULT / GAME_OVER', title: 'Results Screen', desc: 'Shown after all rounds finish (and after FileManager.saveHighScore() runs if auto-save is enabled). Offers Play Again or Main Menu.' },
+      'nav-exit': { badge: 'Shutdown', title: 'Graceful Exit', desc: 'Saves current config, calls controller.shutdown() to stop background executor threads, and exits the application.' },
+
+      // Round Loop nodes
+      'rl-next': { badge: 'Loop Entry', title: 'startNextRoundInternal()', desc: 'Checks whether currentRound >= totalRounds. If all rounds are done, transitions to finishGameInternal() -> GAME_OVER.' },
+      'rl-prep': { badge: 'Round Setup', title: 'Draw Word, Scramble & Reset Guards', desc: 'WordService selects a non-repeating word, ScrambleService applies Fisher-Yates shuffle, roundSequence increments, roundFinished resets to false, hints reset, and TimerService starts with a System.nanoTime() deadline.' },
+      'rl-playing': { badge: 'State: PLAYING', title: 'Active Round State', desc: 'Accepts four player actions (Submit, Hint, Skip, Pause) in parallel with 50ms background timer ticks.' },
+      'rl-val': { badge: 'Validation', title: 'AnswerValidationService.validateAnswer()', desc: 'If EMPTY or INCORRECT, shows a feedback banner and stays in PLAYING. If CORRECT, enters the atomic roundFinished race guard.' },
+      'rl-hint': { badge: 'Hints', title: 'Incremental Capped Hint System', desc: 'Checks if more hints are allowed. Grants Category -> First Letter -> Random Hidden Letter with a point penalty, or shows a max-hints notice.' },
+      'rl-pause': { badge: 'Pause / Resume', title: 'TimerService.pause() / resume()', desc: 'Pause freezes exact remaining nanoseconds; Resume creates a fresh deadline from now + remainingNanos.' },
+      'rl-timer': { badge: '50ms Daemon Tick', title: 'tangle-timer-thread', desc: 'Verifies taskGeneration == generation (ignoring stale tasks), computes remaining = deadlineNanos - System.nanoTime(), updates UI via invokeLater when > 0, or claims timeoutFired when == 0.' },
+      'rl-atomic': { badge: 'Mutual Exclusion', title: 'roundFinished.compareAndSet(false, true)', desc: 'Only ONE thread/action (Submit, Skip, or Timeout) can flip roundFinished from false to true. The winner scores/records the round; any simultaneous runner-up loses the CAS race and is ignored.' },
+      'rl-done': { badge: 'State: ROUND_COMPLETED', title: 'Reveal Word & Schedule 1.4s Delay', desc: 'Reveals the original word and schedules transitionScheduler (1.4s). Before advancing to the next round, verifies roundSequence still matches and state == ROUND_COMPLETED.' },
+
+      // Sequence steps
+      'seq-1': { badge: 'Step 1 — Start', title: 'Player Clicks Play Game', desc: 'EDT calls GameController.startGame(), which starts TimerService (15s default in Easy mode) and posts onRoundStarted back to the EDT via invokeLater.' },
+      'seq-2': { badge: 'Step 2 — 50ms Loop', title: 'Drift-Free Countdown Ticks', desc: 'Every 50ms while PLAYING, TimerService reads System.nanoTime() against deadlineNanos and marshals onTimerTick to the EDT.' },
+      'seq-3': { badge: 'Step 3 — Simultaneous Race', title: 'Submit Wins synchronized Lock & CAS', desc: 'Player presses Enter at the exact moment the timer hits 0. submitAnswer() acquires GameController\'s synchronized lock first, flips roundFinished.compareAndSet(false, true) to TRUE, stops the timer, notifies EDT (SOLVED), and schedules the 1.4s advance.' },
+      'seq-4': { badge: 'Step 4 — Blocked Duplicate', title: 'Timeout Arrives Second & Is Ignored', desc: 'handleTimeout(roundSequence) waits for GameController\'s lock. Once acquired, it sees roundFinished == true and returns immediately—preventing double-scoring or double-advancing.' },
+      'seq-5': { badge: 'Step 5 — Advance', title: '1.4s Transition to Next Round', desc: 'transitionScheduler fires advanceAfterRound(roundSequence), starts a fresh 15s timer for the next round, and posts onRoundStarted to the EDT.' }
+    };
+
+    function svgMarkers() {
+      return `
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground)" />
+          </marker>
+          <marker id="arr-primary" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+          </marker>
+          <marker id="arr-success" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--success)" />
+          </marker>
+          <marker id="arr-warning" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--warning)" />
+          </marker>
+          <marker id="arr-error" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--error)" />
+          </marker>
+          <marker id="arr-chart2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-2)" />
+          </marker>
+        </defs>
+      `;
+    }
+
+    function box(id, x, y, w, h, title, subtitle, tone = 'primary', rx = 10) {
+      const tones = {
+        primary: { stroke: 'var(--primary)', fill: 'color-mix(in srgb, var(--primary) 13%, var(--card))' },
+        ui:      { stroke: 'var(--chart-2)', fill: 'color-mix(in srgb, var(--chart-2) 13%, var(--card))' },
+        warn:    { stroke: 'var(--warning)', fill: 'color-mix(in srgb, var(--warning) 14%, var(--card))' },
+        success: { stroke: 'var(--success)', fill: 'color-mix(in srgb, var(--success) 13%, var(--card))' },
+        error:   { stroke: 'var(--error)',   fill: 'color-mix(in srgb, var(--error) 13%, var(--card))' },
+        muted:   { stroke: 'var(--border)',  fill: 'var(--card)' }
+      }[tone];
+      const sel = state.selectedId === id ? 'selected' : '';
+      const cy = subtitle ? y + h / 2 - 5 : y + h / 2 + 4;
+      return `
+        <g class="node-group ${sel}" data-node="${id}">
+          <rect class="node-shape" x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"
+                fill="${tones.fill}" stroke="${tones.stroke}" stroke-width="1.8" />
+          <text x="${x + w / 2}" y="${cy}" text-anchor="middle" fill="var(--foreground)"
+                font-size="13" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">${title}</text>
+          ${subtitle ? `<text x="${x + w / 2}" y="${y + h / 2 + 14}" text-anchor="middle" fill="var(--muted-foreground)"
+                font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">${subtitle}</text>` : ''}
+        </g>
+      `;
+    }
+
+    function diamond(id, cx, cy, w, h, line1, line2 = '', tone = 'warn') {
+      const tones = {
+        warn:    { stroke: 'var(--warning)', fill: 'color-mix(in srgb, var(--warning) 14%, var(--card))' },
+        primary: { stroke: 'var(--primary)', fill: 'color-mix(in srgb, var(--primary) 14%, var(--card))' }
+      }[tone];
+      const sel = state.selectedId === id ? 'selected' : '';
+      const pts = `${cx},${cy - h / 2} ${cx + w / 2},${cy} ${cx},${cy + h / 2} ${cx - w / 2},${cy}`;
+      return `
+        <g class="node-group ${sel}" data-node="${id}">
+          <polygon class="node-shape" points="${pts}" fill="${tones.fill}" stroke="${tones.stroke}" stroke-width="1.8" />
+          <text x="${cx}" y="${line2 ? cy - 3 : cy + 4}" text-anchor="middle" fill="var(--foreground)"
+                font-size="12" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">${line1}</text>
+          ${line2 ? `<text x="${cx}" y="${cy + 13}" text-anchor="middle" fill="var(--muted-foreground)"
+                font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">${line2}</text>` : ''}
+        </g>
+      `;
+    }
+
+    function edge(d, label = '', lx = 0, ly = 0, color = 'var(--muted-foreground)', marker = 'arr', dashed = false) {
+      return `
+        <g>
+          <path d="${d}" fill="none" stroke="${color}" stroke-width="1.8"
+                ${dashed ? 'stroke-dasharray="5 4"' : ''} marker-end="url(#${marker})" />
+          ${label ? `
+            <rect x="${lx - label.length * 3.4 - 6}" y="${ly - 10}" width="${label.length * 6.8 + 12}" height="18" rx="4"
+                  fill="var(--card)" stroke="var(--border)" stroke-width="0.8" />
+            <text x="${lx}" y="${ly + 3}" text-anchor="middle" fill="var(--foreground)"
+                  font-size="11" font-weight="600" font-family="ui-sans-serif, system-ui, sans-serif">${label}</text>
+          ` : ''}
+        </g>
+      `;
+    }
+
+    function renderOverview() {
+      return `
+        <svg viewBox="0 0 1120 620" class="w-full h-auto block" style="min-width: 860px;">
+          ${svgMarkers()}
+
+          <!-- Swimlane / Layer Backdrops -->
+          <rect x="20" y="20" width="330" height="580" rx="14" fill="var(--card)" stroke="var(--border)" stroke-dasharray="6 4" />
+          <text x="38" y="46" fill="var(--chart-2)" font-size="12" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">LAYER 1: PRESENTATION (SWING EDT)</text>
+
+          <rect x="380" y="20" width="360" height="580" rx="14" fill="var(--card)" stroke="var(--border)" stroke-dasharray="6 4" />
+          <text x="398" y="46" fill="var(--primary)" font-size="12" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">LAYER 2: CONTROLLER &amp; DOMAIN LOGIC</text>
+
+          <rect x="770" y="20" width="330" height="580" rx="14" fill="var(--card)" stroke="var(--border)" stroke-dasharray="6 4" />
+          <text x="788" y="46" fill="var(--warning)" font-size="12" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">LAYER 3: THREADS &amp; STORAGE</text>
+
+          <!-- Layer 1 Nodes -->
+          ${box('ov-startup', 45, 74, 280, 74, 'Startup & Initialization', 'Main.main -> SwingUtilities.invokeLater', 'success')}
+          ${box('ov-ui', 45, 195, 280, 145, '7 Neo-Brutalist Swing Screens', 'HOME <-> HOW_TO / SCORES / SETTINGS', 'ui')}
+          <text x="185" y="294" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">Play -> GAME <-> PAUSE -> RESULT</text>
+          <text x="185" y="314" text-anchor="middle" fill="var(--chart-2)" font-size="11" font-weight="600" font-family="ui-sans-serif, system-ui, sans-serif">All UI updates marshaled via invokeLater</text>
+
+          <!-- Big Concept Summary Card inside UI lane -->
+          <rect x="45" y="385" width="280" height="190" rx="10" fill="var(--content)" stroke="var(--border)" />
+          <text x="62" y="410" fill="var(--foreground)" font-size="12" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">Why This Architecture?</text>
+          <text x="62" y="434" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">1. EDT stays 100% responsive (never blocks)</text>
+          <text x="62" y="458" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">2. nanoTime() deadlines prevent timer drift</text>
+          <text x="62" y="482" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">3. roundFinished CAS stops double scoring</text>
+          <text x="62" y="506" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">4. roundSequence cancels stale advances</text>
+          <text x="62" y="530" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">5. All state persists offline (CSV/Props)</text>
+          <text x="62" y="556" fill="var(--primary)" font-size="11" font-weight="600" font-family="ui-sans-serif, system-ui, sans-serif">Click any node for details or open its tab -></text>
+
+          <!-- Layer 2 Nodes -->
+          ${box('ov-controller', 410, 110, 300, 150, 'GameController (synchronized)', 'State Machine: PLAYING | PAUSED | ROUND_COMPLETED | GAME_OVER', 'primary')}
+          <rect x="430" y="198" width="260" height="46" rx="8" fill="var(--content)" stroke="var(--warning)" stroke-width="1.3" />
+          <text x="560" y="217" text-anchor="middle" fill="var(--warning)" font-size="11" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">Race-Condition Guards</text>
+          <text x="560" y="233" text-anchor="middle" fill="var(--foreground)" font-size="11" font-family="ui-monospace, monospace">roundFinished.compareAndSet(false, true) + roundSequence</text>
+
+          ${box('ov-services', 410, 325, 300, 165, 'Core Domain Services', 'WordService (108 words, no repeats)', 'primary')}
+          <text x="560" y="427" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">ScrambleService (unbiased Fisher-Yates)</text>
+          <text x="560" y="447" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">AnswerValidationService + Hint Progression</text>
+          <text x="560" y="467" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">ScoreService (speed + combo - hints) x diff</text>
+
+          <!-- Layer 3 Nodes -->
+          ${box('ov-timer', 795, 80, 280, 130, 'TimerService', 'Thread: tangle-timer-thread (50ms)', 'warn')}
+          <text x="935" y="165" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">deadlineNanos - System.nanoTime()</text>
+          <text x="935" y="185" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">taskGeneration + timeoutFired CAS</text>
+
+          ${box('ov-trans', 795, 250, 280, 115, 'transitionScheduler', 'Thread: tangle-transition-thread', 'warn')}
+          <text x="935" y="328" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">1.4s feedback pause -> advanceAfterRound</text>
+          <text x="935" y="346" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">Cancelled safely if roundSequence changed</text>
+
+          ${box('ov-persist', 795, 415, 280, 125, 'FileManager (Offline I/O)', 'data/settings.properties &amp; data/scores.csv', 'success')}
+          <text x="935" y="497" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">Auto-save Top-10 scores on GAME_OVER</text>
+          <text x="935" y="516" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-sans-serif, system-ui, sans-serif">Graceful fallback on missing/corrupt files</text>
+
+          <!-- Connecting Arrows -->
+          ${edge('M 185 148 L 185 195', 'Shows Home', 235, 172, 'var(--success)', 'arr-success')}
+          ${edge('M 325 235 L 410 175', 'User Actions', 368, 190, 'var(--chart-2)', 'arr-chart2')}
+          ${edge('M 410 215 L 325 275', 'invokeLater', 368, 260, 'var(--primary)', 'arr-primary', true)}
+          ${edge('M 560 260 L 560 325', 'Word / Score / Hint', 560, 293, 'var(--primary)', 'arr-primary')}
+          ${edge('M 710 145 L 795 130', 'start / pause / stop', 752, 120, 'var(--warning)', 'arr-warning')}
+          ${edge('M 795 170 L 710 185', '50ms tick / timeout', 752, 196, 'var(--warning)', 'arr-warning', true)}
+          ${edge('M 710 225 L 795 290', 'schedule 1.4s', 752, 245, 'var(--warning)', 'arr-warning')}
+          ${edge('M 795 320 L 710 250', 'advanceAfterRound', 752, 305, 'var(--primary)', 'arr-primary', true)}
+          ${edge('M 710 435 L 795 465', 'Save / Load', 752, 466, 'var(--success)', 'arr-success')}
+          ${edge('M 325 110 C 600 60, 740 60, 795 445', 'Load on Boot', 560, 76, 'var(--success)', 'arr-success', true)}
+        </svg>
+      `;
+    }
+
+    function renderNavigation() {
+      return `
+        <svg viewBox="0 0 1120 730" class="w-full h-auto block" style="min-width: 860px;">
+          ${svgMarkers()}
+
+          <!-- Top Startup Chain -->
+          ${box('nav-start', 40, 32, 190, 56, 'Launch Main.main', 'JVM Startup', 'success', 28)}
+          ${box('nav-load', 290, 32, 260, 56, 'SwingUtilities.invokeLater', 'FileManager loads settings &amp; scores', 'success')}
+          ${box('nav-home', 620, 28, 220, 64, 'Home Screen (HOME)', 'Create GameController &amp; MainFrame', 'ui')}
+          ${box('nav-exit', 900, 32, 185, 56, 'Graceful Shutdown', 'Save config + shutdown() + Exit', 'error', 28)}
+
+          ${edge('M 230 60 L 290 60', '', 0, 0, 'var(--success)', 'arr-success')}
+          ${edge('M 550 60 L 620 60', '', 0, 0, 'var(--success)', 'arr-success')}
+          ${edge('M 840 60 L 900 60', 'Exit / Close', 870, 44, 'var(--error)', 'arr-error')}
+
+          <!-- Menu Sub-screens Row -->
+          ${box('nav-howto', 60, 190, 220, 64, 'How to Play', 'State: HOW_TO_PLAY', 'ui')}
+          ${box('nav-scores', 350, 190, 240, 64, 'High Scores Table', 'State: HIGH_SCORES (scores.csv)', 'ui')}
+          ${box('nav-settings', 670, 190, 240, 64, 'Settings Screen', 'State: SETTINGS (settings.properties)', 'ui')}
+
+          <!-- Actions inside sub-screens -->
+          ${box('nav-scores', 350, 290, 240, 46, 'Clear Scores Action', 'FileManager.clearHighScores()', 'muted', 8)}
+          ${box('nav-settings', 670, 290, 240, 46, 'Save / Reset Action', 'FileManager.saveConfig()', 'muted', 8)}
+
+          <!-- Edges from Home to Sub-screens -->
+          ${edge('M 660 92 L 170 190', 'How to Play', 390, 132, 'var(--chart-2)', 'arr-chart2')}
+          ${edge('M 700 92 L 470 190', 'High Scores', 580, 146, 'var(--chart-2)', 'arr-chart2')}
+          ${edge('M 755 92 L 790 190', 'Settings', 782, 146, 'var(--chart-2)', 'arr-chart2')}
+
+          <!-- Return to Home from Sub-screens -->
+          ${edge('M 210 190 L 620 82', 'Main Menu', 450, 110, 'var(--muted-foreground)', 'arr', true)}
+          ${edge('M 430 190 L 665 92', 'Main Menu', 515, 130, 'var(--muted-foreground)', 'arr', true)}
+          ${edge('M 830 190 L 785 92', 'Main Menu', 835, 146, 'var(--muted-foreground)', 'arr', true)}
+
+          <!-- Sub-screen self loops -->
+          ${edge('M 440 254 L 440 290', '', 0, 0, 'var(--muted-foreground)', 'arr')}
+          ${edge('M 500 290 L 500 254', '', 0, 0, 'var(--muted-foreground)', 'arr')}
+          ${edge('M 760 254 L 760 290', '', 0, 0, 'var(--muted-foreground)', 'arr')}
+          ${edge('M 820 290 L 820 254', '', 0, 0, 'var(--muted-foreground)', 'arr')}
+
+          <!-- Core Gameplay Flow -->
+          ${box('nav-game', 410, 415, 290, 74, 'Game Screen (GAME / PLAYING)', 'GameController.startGame()', 'primary')}
+          ${box('nav-pause', 70, 415, 240, 74, 'Pause Screen (PAUSE / PAUSED)', 'Freezes TimerService', 'warn')}
+          ${box('nav-result', 410, 585, 290, 74, 'Results Screen (RESULT / GAME_OVER)', 'Auto-saves Top-10 via FileManager', 'success')}
+
+          <!-- Home / HowTo -> Game -->
+          ${edge('M 840 78 C 1020 90, 1020 452, 700 452', 'Play Game', 970, 270, 'var(--primary)', 'arr-primary')}
+          ${edge('M 170 254 L 420 415', 'Play Game', 280, 345, 'var(--primary)', 'arr-primary')}
+
+          <!-- Game <-> Pause -->
+          ${edge('M 410 436 L 310 436', 'Pause / Esc', 360, 422, 'var(--warning)', 'arr-warning')}
+          ${edge('M 310 468 L 410 468', 'Resume / Esc', 360, 488, 'var(--primary)', 'arr-primary')}
+          ${edge('M 190 489 C 190 545, 450 545, 450 489', 'Restart', 320, 545, 'var(--primary)', 'arr-primary')}
+          ${edge('M 70 452 C 20 452, 20 60, 620 50', 'Main Menu', 120, 95, 'var(--muted-foreground)', 'arr', true)}
+
+          <!-- Game -> Results -->
+          ${edge('M 555 489 L 555 585', 'All Rounds Finished (auto-save CSV)', 555, 538, 'var(--success)', 'arr-success')}
+
+          <!-- Results -> Replay / Menu -->
+          ${edge('M 700 622 C 830 622, 830 470, 700 470', 'Play Again', 825, 548, 'var(--primary)', 'arr-primary')}
+          ${edge('M 700 645 C 1055 645, 1065 78, 840 78', 'Main Menu', 1005, 420, 'var(--muted-foreground)', 'arr', true)}
+        </svg>
+      `;
+    }
+
+    function renderRoundLoop() {
+      return `
+        <svg viewBox="0 0 1160 820" class="w-full h-auto block" style="min-width: 900px;">
+          ${svgMarkers()}
+
+          <!-- Top: Round Loop Start -->
+          ${box('rl-next', 430, 24, 260, 54, 'startNextRoundInternal()', 'Round Progression Entry', 'primary')}
+          ${diamond('rl-next', 560, 138, 250, 74, 'currentRound >=', 'totalRounds?', 'warn')}
+          ${box('rl-next', 845, 108, 250, 60, 'finishGameInternal()', 'State -> GAME_OVER', 'success')}
+
+          ${edge('M 560 78 L 560 101', '', 0, 0, 'var(--primary)', 'arr-primary')}
+          ${edge('M 685 138 L 845 138', 'Yes', 760, 124, 'var(--success)', 'arr-success')}
+
+          <!-- Setup Step -->
+          ${box('rl-prep', 365, 208, 390, 82, 'Prepare Round &amp; Start Timer', 'WordService (no repeat) -> Fisher-Yates Scramble', 'primary')}
+          <text x="560" y="274" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-family="ui-monospace, monospace">roundSequence++ | roundFinished = false | TimerService.start(nanoTime)</text>
+          ${edge('M 560 175 L 560 208', 'No', 578, 192, 'var(--primary)', 'arr-primary')}
+
+          <!-- PLAYING State -->
+          ${box('rl-playing', 430, 322, 260, 56, 'State = PLAYING', 'Awaiting Player Input or Timer Tick', 'ui')}
+          ${edge('M 560 290 L 560 322', '', 0, 0, 'var(--primary)', 'arr-primary')}
+
+          <!-- 4 Branches from PLAYING + Timer Thread -->
+          <!-- Branch 1: Hint -->
+          ${box('rl-hint', 30, 420, 220, 68, 'Hint Requested', 'Reveal Category / 1st / Random', 'muted')}
+          ${edge('M 430 350 L 140 420', 'Hint', 270, 372, 'var(--muted-foreground)', 'arr')}
+          ${edge('M 140 420 C 140 340, 310 340, 430 342', 'Keep Playing', 240, 336, 'var(--muted-foreground)', 'arr', true)}
+
+          <!-- Branch 2: Pause / Resume -->
+          ${box('rl-pause', 30, 520, 220, 68, 'Pause / Resume', 'Freeze remainingNanos -> PAUSED', 'warn')}
+          ${edge('M 430 364 L 140 520', 'Pause', 250, 470, 'var(--warning)', 'arr-warning')}
+          ${edge('M 250 554 C 330 554, 380 375, 430 368', 'Resume', 330, 495, 'var(--primary)', 'arr-primary', true)}
+
+          <!-- Branch 3: Submit Answer -->
+          ${diamond('rl-val', 430, 465, 220, 74, 'Submit: Validate', 'Answer?', 'warn')}
+          ${edge('M 520 378 L 430 428', 'Enter / Submit', 442, 405, 'var(--chart-2)', 'arr-chart2')}
+          ${edge('M 320 465 C 275 465, 285 360, 430 356', 'Empty / Wrong', 315, 412, 'var(--error)', 'arr-error', true)}
+
+          <!-- Branch 4: Skip -->
+          ${box('rl-atomic', 610, 435, 160, 56, 'Skip Round', 'Player Skips', 'muted')}
+          ${edge('M 600 378 L 690 435', 'Skip', 662, 402, 'var(--muted-foreground)', 'arr')}
+
+          <!-- Branch 5: Timer Thread -->
+          ${box('rl-timer', 830, 322, 295, 72, 'tangle-timer-thread (50ms)', 'Check taskGeneration == generation', 'warn')}
+          ${diamond('rl-timer', 977, 465, 240, 78, 'remainingNanos', '> 0 or == 0?', 'warn')}
+          ${edge('M 977 394 L 977 426', 'Valid Gen', 1020, 412, 'var(--warning)', 'arr-warning')}
+          ${edge('M 830 350 L 690 350', '> 0: invokeLater(updateTimer)', 760, 336, 'var(--chart-2)', 'arr-chart2', true)}
+
+          <!-- Atomic Race Guard Convergence -->
+          ${diamond('rl-atomic', 630, 585, 310, 82, 'roundFinished.compareAndSet', '(false, true)?', 'warn')}
+
+          ${edge('M 430 502 L 540 555', 'CORRECT', 462, 540, 'var(--success)', 'arr-success')}
+          ${edge('M 690 491 L 645 546', 'Skip CAS', 690, 520, 'var(--muted-foreground)', 'arr')}
+          ${edge('M 977 504 L 745 568', '== 0 &amp; timeoutFired CAS', 890, 552, 'var(--warning)', 'arr-warning')}
+
+          <!-- Winner vs Loser -->
+          ${box('rl-atomic', 895, 555, 230, 58, 'Ignore Duplicate Action', 'Lost Race-Condition CAS', 'error')}
+          ${edge('M 785 585 L 895 585', 'Lost Race', 840, 570, 'var(--error)', 'arr-error')}
+
+          ${box('rl-done', 445, 675, 370, 62, 'State = ROUND_COMPLETED', 'Stop Timer, Score/Record, Reveal Word &amp; Schedule 1.4s', 'success')}
+          ${edge('M 630 626 L 630 675', 'Won Race', 670, 652, 'var(--success)', 'arr-success')}
+
+          <!-- Transition Check -->
+          ${diamond('rl-done', 630, 780, 330, 64, '1.4s Fired: roundSequence matches', '&amp; ROUND_COMPLETED?', 'primary')}
+          ${edge('M 630 737 L 630 748', '', 0, 0, 'var(--success)', 'arr-success')}
+
+          ${box('rl-done', 895, 750, 230, 54, 'Ignore Stale Transition', 'Restarted / Returned to Menu', 'error')}
+          ${edge('M 795 780 L 895 780', 'No', 842, 766, 'var(--error)', 'arr-error')}
+
+          <!-- Loop back to top -->
+          ${edge('M 465 780 C 12 780, 12 50, 430 50', 'Yes -> Next Round', 90, 665, 'var(--primary)', 'arr-primary')}
+        </svg>
+      `;
+    }
+
+    function renderSequence() {
+      const r = state.raceStep;
+      const dim = (step) => (r === 0 || r === step) ? '1' : '0.28';
+
+      const lanes = [
+        { x: 100, title: 'Player (GUI)', sub: 'User Input', color: 'var(--chart-2)' },
+        { x: 310, title: 'Swing EDT', sub: 'MainFrame / GamePanel', color: 'var(--chart-2)' },
+        { x: 540, title: 'GameController', sub: 'synchronized lock', color: 'var(--primary)' },
+        { x: 785, title: 'TimerService', sub: 'tangle-timer-thread', color: 'var(--warning)' },
+        { x: 1015, title: 'transitionScheduler', sub: 'tangle-transition-thread', color: 'var(--success)' }
+      ];
+
+      const seqArrow = (x1, x2, y, label, color, dashed = false, nodeId = 'seq-1', step = 1) => {
+        const dir = x2 >= x1 ? 1 : -1;
+        const marker = color.includes('primary') ? 'arr-primary'
+          : color.includes('warning') ? 'arr-warning'
+          : color.includes('success') ? 'arr-success'
+          : color.includes('error') ? 'arr-error'
+          : color.includes('chart-2') ? 'arr-chart2' : 'arr';
+        const mid = (x1 + x2) / 2;
+        const sel = state.selectedId === nodeId ? 'selected' : '';
+        return `
+          <g class="node-group ${sel}" data-node="${nodeId}" style="opacity:${dim(step)}">
+            <line x1="${x1}" y1="${y}" x2="${x2 - dir * 4}" y2="${y}" stroke="${color}" stroke-width="2.2"
+                  ${dashed ? 'stroke-dasharray="6 4"' : ''} marker-end="url(#${marker})" />
+            <rect x="${mid - label.length * 3.4 - 8}" y="${y - 22}" width="${label.length * 6.8 + 16}" height="18" rx="4"
+                  fill="var(--card)" stroke="${color}" stroke-width="0.9" />
+            <text x="${mid}" y="${y - 9}" text-anchor="middle" fill="var(--foreground)"
+                  font-size="11" font-weight="600" font-family="ui-sans-serif, system-ui, sans-serif">${label}</text>
+          </g>
+        `;
+      };
+
+      return `
+        <svg viewBox="0 0 1140 670" class="w-full h-auto block" style="min-width: 880px;">
+          ${svgMarkers()}
+
+          <!-- Lifelines -->
+          ${lanes.map(l => `
+            <g>
+              <rect x="${l.x - 84}" y="18" width="168" height="48" rx="10" fill="var(--card)" stroke="${l.color}" stroke-width="1.8" />
+              <text x="${l.x}" y="39" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">${l.title}</text>
+              <text x="${l.x}" y="55" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="ui-sans-serif, system-ui, sans-serif">${l.sub}</text>
+              <line x1="${l.x}" y1="66" x2="${l.x}" y2="646" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="5 5" />
+            </g>
+          `).join('')}
+
+          <!-- Step 1: Start Game -->
+          ${seqArrow(100, 310, 108, 'Clicks "Play Game"', 'var(--chart-2)', false, 'seq-1', 1)}
+          ${seqArrow(310, 540, 146, 'startGame()', 'var(--primary)', false, 'seq-1', 1)}
+          ${seqArrow(540, 785, 184, 'start(15s, TimerListener)', 'var(--warning)', false, 'seq-1', 1)}
+          ${seqArrow(540, 310, 222, 'invokeLater(onRoundStarted)', 'var(--chart-2)', true, 'seq-1', 1)}
+
+          <!-- Step 2: 50ms Loop Box -->
+          <g class="node-group" data-node="seq-2" style="opacity:${dim(2)}">
+            <rect x="250" y="246" width="590" height="72" rx="10" fill="color-mix(in srgb, var(--warning) 8%, var(--card))" stroke="var(--warning)" stroke-dasharray="5 4" />
+            <text x="266" y="266" fill="var(--warning)" font-size="11" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">LOOP: Every 50ms while PLAYING</text>
+            <text x="785" y="286" text-anchor="middle" fill="var(--foreground)" font-size="11" font-family="ui-monospace, monospace">remaining = deadlineNanos - nanoTime()</text>
+          </g>
+          ${seqArrow(785, 310, 304, 'invokeLater(onTimerTick)', 'var(--chart-2)', true, 'seq-2', 2)}
+
+          <!-- Step 3 & 4: Parallel Race Box -->
+          <rect x="40" y="334" width="1060" height="222" rx="12" fill="color-mix(in srgb, var(--primary) 6%, var(--card))" stroke="var(--primary)" stroke-width="1.4" />
+          <text x="58" y="355" fill="var(--primary)" font-size="12" font-weight="700" font-family="ui-sans-serif, system-ui, sans-serif">
+            CRITICAL RACE: Player Submits &amp; Timer Expires Simultaneously
+          </text>
+
+          ${seqArrow(100, 310, 386, 'Presses Enter -> submitAnswer()', 'var(--chart-2)', false, 'seq-3', 3)}
+          ${seqArrow(310, 540, 422, 'submitAnswer() [acquires lock]', 'var(--primary)', false, 'seq-3', 3)}
+          <g class="node-group" data-node="seq-3" style="opacity:${dim(3)}">
+            <rect x="430" y="434" width="220" height="28" rx="6" fill="color-mix(in srgb, var(--success) 18%, var(--card))" stroke="var(--success)" />
+            <text x="540" y="452" text-anchor="middle" fill="var(--success)" font-size="11" font-weight="700" font-family="ui-monospace, monospace">CAS(false, true) -> TRUE!</text>
+          </g>
+          ${seqArrow(540, 785, 482, 'stop()', 'var(--warning)', false, 'seq-3', 3)}
+          ${seqArrow(540, 310, 504, 'invokeLater(onRoundCompleted SOLVED)', 'var(--chart-2)', true, 'seq-3', 3)}
+          ${seqArrow(540, 1015, 526, 'schedule(advanceAfterRound, 1400ms)', 'var(--success)', false, 'seq-3', 3)}
+
+          <!-- Step 4: Timer Loses Race -->
+          <line x1="56" y1="490" x2="1084" y2="490" stroke="var(--border)" stroke-dasharray="4 4" opacity="0" />
+          ${seqArrow(785, 540, 544, 'handleTimeout(seq) [waits, sees roundFinished==true -> IGNORED]', 'var(--error)', false, 'seq-4', 4)}
+
+          <!-- Step 5: Advance -->
+          ${seqArrow(1015, 540, 592, 'advanceAfterRound(roundSequence)', 'var(--primary)', false, 'seq-5', 5)}
+          ${seqArrow(540, 785, 622, 'start(15s) for next round', 'var(--warning)', false, 'seq-5', 5)}
+          ${seqArrow(540, 310, 646, 'invokeLater(onRoundStarted)', 'var(--chart-2)', true, 'seq-5', 5)}
+        </svg>
+      `;
+    }
+
+    function render() {
+      const host = document.getElementById('svg-host');
+      if (state.tab === 'overview') host.innerHTML = renderOverview();
+      else if (state.tab === 'navigation') host.innerHTML = renderNavigation();
+      else if (state.tab === 'roundloop') host.innerHTML = renderRoundLoop();
+      else if (state.tab === 'sequence') host.innerHTML = renderSequence();
+
+      host.style.transform = `scale(${state.zoom})`;
+      host.style.width = `${100 / state.zoom}%`;
+      document.getElementById('zoom-label').textContent = `${Math.round(state.zoom * 100)}%`;
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === state.tab;
+        btn.className = `tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+          active
+            ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]'
+            : 'bg-[var(--content)] text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--secondary)]'
+        }`;
+      });
+
+      const raceControls = document.getElementById('race-controls');
+      if (state.tab === 'sequence') {
+        raceControls.classList.remove('hidden');
+        raceControls.classList.add('flex');
+        document.getElementById('race-step-label').textContent = state.raceStep === 0 ? 'All' : `Step ${state.raceStep}/5`;
+      } else {
+        raceControls.classList.add('hidden');
+        raceControls.classList.remove('flex');
+      }
+
+      host.querySelectorAll('[data-node]').forEach(el => {
+        el.addEventListener('click', () => {
+          const id = el.getAttribute('data-node');
+          selectNode(id);
+        });
+      });
+    }
+
+    function selectNode(id) {
+      state.selectedId = id;
+      const info = NODE_INFO[id];
+      if (info) {
+        document.getElementById('inspector-badge').textContent = info.badge;
+        document.getElementById('inspector-title').textContent = info.title;
+        document.getElementById('inspector-desc').textContent = info.desc;
+        const jumpWrap = document.getElementById('inspector-action-wrap');
+        const jumpBtn = document.getElementById('inspector-jump');
+        if (info.jump && info.jump !== state.tab) {
+          jumpWrap.classList.remove('hidden');
+          jumpBtn.onclick = () => {
+            state.tab = info.jump;
+            state.selectedId = null;
+            render();
+          };
+        } else {
+          jumpWrap.classList.add('hidden');
+        }
+      }
+      render();
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.tab;
+        state.selectedId = null;
+        render();
+      });
+    });
+
+    document.getElementById('zoom-in').addEventListener('click', () => {
+      state.zoom = Math.min(1.6, +(state.zoom + 0.15).toFixed(2));
+      render();
+    });
+    document.getElementById('zoom-out').addEventListener('click', () => {
+      state.zoom = Math.max(0.65, +(state.zoom - 0.15).toFixed(2));
+      render();
+    });
+    document.getElementById('zoom-reset').addEventListener('click', () => {
+      state.zoom = 1;
+      render();
+    });
+
+    document.getElementById('race-next').addEventListener('click', () => {
+      state.raceStep = state.raceStep >= 5 ? 0 : state.raceStep + 1;
+      if (state.raceStep > 0) selectNode(`seq-${state.raceStep}`);
+      else render();
+    });
+    document.getElementById('race-prev').addEventListener('click', () => {
+      state.raceStep = state.raceStep <= 0 ? 5 : state.raceStep - 1;
+      if (state.raceStep > 0) selectNode(`seq-${state.raceStep}`);
+      else render();
+    });
+    document.getElementById('race-reset').addEventListener('click', () => {
+      state.raceStep = 0;
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# Maven build output
+target/
+
+# IntelliJ IDEA files
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+
+# Eclipse / VS Code
+.classpath
+.project
+.settings/
+.vscode/
+
+# OS & logs
+.DS_Store
+Thumbs.db
+*.log
+
+# Local player runtime data
+data/
